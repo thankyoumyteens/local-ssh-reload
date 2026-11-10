@@ -25,7 +25,7 @@ test/                 恢复策略、模拟扩展和日志测试
 ## 安装
 
 1. 禁用之前安装的 RemoteAutoReload，避免两个扩展同时重载。
-2. 运行 `Extensions: Install from VSIX...`，选择 `local-ssh-reload-0.2.1.vsix`。
+2. 运行 `Extensions: Install from VSIX...`，选择 `local-ssh-reload-0.2.2.vsix`。
    安装到本机，不要安装到远端。
 3. Reload Window 一次以启用扩展。扩展在启用的 SSH 窗口启动时自动将本机用户设置
    `window.dialogStyle` 设为 `custom`，已是 `custom` 时不重复写入。
@@ -34,8 +34,8 @@ test/                 恢复策略、模拟扩展和日志测试
 
 - 只在 Remote SSH 窗口工作，每轮检查后等待 5 秒。
 - 使用 VS Code `workspace.fs.stat` 检查当前远程目录的元数据，不读取内容。
-- 连续 3 次收到 `Unavailable` 或 `Unknown` 错误后自动执行 Reload Window。
-- 单次探测超过 10 秒视为不确定，不触发重载。同一目录最多一个探测挂起。
+- 连续 3 轮探测收到 `Unavailable` 或 `Unknown` 错误，或等待超过 10 秒后，
+  自动执行 Reload Window。持续挂起约 40 秒触发重载，同一目录最多有一个探测挂起。
 - 有未保存编辑器或已知的活动调试会话时暂缓重载。
 - 不能探测终端内任务是否适合重载；重载仍可能中断任务、端口转发和会话。
 - 每个工作区 15 分钟内最多重载 3 次，两次至少间隔 60 秒，计数跨重载保存。
@@ -46,7 +46,8 @@ test/                 恢复策略、模拟扩展和日志测试
   扩展被 `localSshReload.enabled: false` 关闭时不自动修改。
   写入失败会记录异常并提示手动设置，连接检测继续运行；不会为此强制重载。
   已存在的原生弹窗仍需手动关闭一次。
-- 不保证每种断线都能识别：如果文件 API 一直挂起或返回其他错误，会等待。
+- 文件 API 返回其他错误时会等待。如果 VS Code 重载时仍在等待旧远程连接断开，
+  需要在 VS Code 的弹窗里点击 Reload Anyway。
 - 扩展需要本地 extension host 仍能响应；只支持受信任的工作区。
 - VS Code 扩展本身没有细粒度权限沙箱；以上描述是代码实际行为，而非系统权限限制。
 

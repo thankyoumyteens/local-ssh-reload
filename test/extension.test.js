@@ -119,17 +119,43 @@ test('pause prevents recovery actions', async () => {
   assert.deepEqual(h.calls, []);
   h.dispose();
 });
-test('hung probe is inconclusive, never multiplied or used after pause', async () => {
+test('a continuously hung probe triggers reload only after three timeouts', async () => {
   const h = harness({ hang: true });
   await h.next(10000);
   await h.next();
   await h.next(10000);
+  assert.deepEqual(h.calls, []);
+  await h.next();
+  await h.next(10000);
   assert.equal(h.probes, 1);
-  assert.ok(h.records.some(r => r.event === 'probe.timeout'));
-  h.commands.get('localSshReload.pause')();
+  assert.equal(h.records.filter(r => r.event === 'probe.timeout').length, 3);
+  assert.deepEqual(h.calls, ['workbench.action.reloadWindow']);
+  assert.equal(h.attempts.length, 1);
+  h.dispose();
+});
+test('a hung probe that recovers before the third timeout does not reload', async () => {
+  const h = harness({ hang: true });
+  await h.next(10000);
+  await h.next();
+  await h.next(10000);
+  await h.next();
   h.release();
   await h.settle();
+  assert.equal(h.probes, 1);
+  assert.ok(h.records.some(r => r.event === 'health.result' && r.result === 'healthy'));
   assert.deepEqual(h.calls, []);
+  h.dispose();
+});
+test('pause discards an in-flight probe timeout', async () => {
+  const h = harness({ hang: true });
+  await h.next(10000);
+  await h.next();
+  await h.next(10000);
+  await h.next();
+  h.commands.get('localSshReload.pause')();
+  await h.next(10000);
+  assert.deepEqual(h.calls, []);
+  assert.ok(h.records.some(r => r.event === 'tick.discarded'));
   h.dispose();
 });
 test('three persisted recent attempts prevent reload after activation', async () => {

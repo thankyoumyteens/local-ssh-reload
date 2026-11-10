@@ -98,7 +98,7 @@ function activate(context) {
         pending,
         new Promise(resolve => { timeout = setTimeout(() => {
           logger.log('warn', 'probe.timeout', { probeId: awaitingId, timeoutMs: 10000 });
-          resolve('unknown');
+          resolve('timeout');
         }, 10000); })
       ]);
     } finally {
@@ -130,7 +130,7 @@ function activate(context) {
         return;
       }
       logger.log('debug', 'health.result', { id, result, failures });
-      if (result !== 'failed') {
+      if (result !== 'failed' && result !== 'timeout') {
         failures = 0;
         note(result === 'healthy' ? 'Connected' : 'Connection status inconclusive; waiting', result !== 'healthy');
         return;
