@@ -2,7 +2,7 @@
   "name": "local-ssh-reload",
   "displayName": "Local SSH Reload",
   "description": "A small, local-only Remote SSH window recovery helper.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "walter-local",
   "engines": {
     "vscode": "^1.85.0"
@@ -42,6 +42,12 @@
     "configuration": {
       "title": "Local SSH Reload",
       "properties": {
+        "localSshReload.hidePanelOnReconnect": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Hide the bottom panel once after the first successful SSH probe on startup and after a detected disconnection recovers. Also hides Terminal or Problems if selected. Manually reopened panels stay open until the next recovery."
+        },
         "localSshReload.enabled": {
           "type": "boolean",
           "default": true,

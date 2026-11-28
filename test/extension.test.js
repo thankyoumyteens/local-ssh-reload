@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-function harness({ code = 'Unavailable', dirty = false, attempts = [], hang = false, dialogStyle = 'native', updateFails = false, enabled = true, remoteName = 'ssh-remote' } = {}) {
+function harness({ code = 'Unavailable', dirty = false, attempts = [], hang = false, dialogStyle = 'native', updateFails = false, enabled = true, hidePanelOnReconnect = true, remoteName = 'ssh-remote' } = {}) {
   const jobs = [];
   const commands = new Map();
   const calls = [];
@@ -30,7 +30,8 @@ function harness({ code = 'Unavailable', dirty = false, attempts = [], hang = fa
       workspaceFolders: [{ uri }], textDocuments: [{ isDirty: dirty }],
       getConfiguration: section => ({
         get: (key, value) => section === 'window' && key === 'dialogStyle' ? dialogStyle
-          : key === 'enabled' ? enabled : value,
+          : key === 'enabled' ? enabled
+          : key === 'hidePanelOnReconnect' ? hidePanelOnReconnect : value,
         update: async (key, value, target) => {
           updates.push({ section, key, value, target });
           if (updateFails) throw new Error('settings are read-only');
@@ -76,6 +77,7 @@ function harness({ code = 'Unavailable', dirty = false, attempts = [], hang = fa
   const settle = () => new Promise(resolve => setImmediate(resolve));
   return {
     calls, commands, settle, records, updates, warnings,
+    setCode(value) { code = value; },
     get probes() { return probes; },
     get attempts() { return attempts; },
     release: () => release?.({}),
@@ -107,7 +109,7 @@ test('dirty editors, healthy connection and unrelated errors never reload', asyn
   for (const options of [{ dirty: true }, { code: null }, { code: 'NoPermissions' }]) {
     const h = harness(options);
     await h.next(); await h.next(); await h.next();
-    assert.deepEqual(h.calls, []);
+    assert.ok(!h.calls.includes('workbench.action.reloadWindow'));
     h.dispose();
   }
 });
@@ -117,6 +119,35 @@ test('pause prevents recovery actions', async () => {
   h.commands.get('localSshReload.pause')();
   await h.next(); await h.next();
   assert.deepEqual(h.calls, []);
+  h.dispose();
+});
+test('hides the panel once on startup and once per recovered disconnection', async () => {
+  const h = harness({ code: null });
+  await h.settle();
+  assert.deepEqual(h.calls, ['workbench.action.closePanel']);
+  await h.next();
+  assert.equal(h.calls.length, 1);
+  h.setCode('Unavailable');
+  await h.next();
+  h.setCode('NoPermissions');
+  await h.next();
+  assert.equal(h.calls.length, 1);
+  h.setCode(null);
+  await h.next();
+  assert.deepEqual(h.calls, ['workbench.action.closePanel', 'workbench.action.closePanel']);
+  await h.next();
+  assert.equal(h.calls.length, 2);
+  h.dispose();
+});
+test('panel hiding can be disabled without disabling the connection watcher', async () => {
+  const h = harness({ code: null, hidePanelOnReconnect: false });
+  await h.next();
+  h.setCode('Unavailable');
+  await h.next();
+  h.setCode(null);
+  await h.next();
+  assert.deepEqual(h.calls, []);
+  assert.ok(h.records.some(r => r.event === 'health.result' && r.result === 'healthy'));
   h.dispose();
 });
 test('a continuously hung probe triggers reload only after three timeouts', async () => {
@@ -143,7 +174,7 @@ test('a hung probe that recovers before the third timeout does not reload', asyn
   await h.settle();
   assert.equal(h.probes, 1);
   assert.ok(h.records.some(r => r.event === 'health.result' && r.result === 'healthy'));
-  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.calls, ['workbench.action.closePanel']);
   h.dispose();
 });
 test('pause discards an in-flight probe timeout', async () => {

@@ -30,6 +30,7 @@ function activate(context) {
   let disposed = false;
   let epoch = 0;
   let failures = 0;
+  let hidePanelOnRecovery = true;
   let busy = false;
   let pending;
   let timer;
@@ -130,9 +131,21 @@ function activate(context) {
         return;
       }
       logger.log('debug', 'health.result', { id, result, failures });
+      if (result === 'failed' || result === 'timeout') hidePanelOnRecovery = true;
       if (result !== 'failed' && result !== 'timeout') {
         failures = 0;
         note(result === 'healthy' ? 'Connected' : 'Connection status inconclusive; waiting', result !== 'healthy');
+        if (result === 'healthy' && hidePanelOnRecovery) {
+          hidePanelOnRecovery = false;
+          if (vscode.workspace.getConfiguration('localSshReload').get('hidePanelOnReconnect', true)) {
+            try {
+              await vscode.commands.executeCommand('workbench.action.closePanel');
+              logger.log('info', 'recovery.panel.hidden');
+            } catch (err) {
+              logger.log('warn', 'recovery.panel.hideFailed', { error: errorDetails(err) });
+            }
+          }
+        }
         return;
       }
       failures++;

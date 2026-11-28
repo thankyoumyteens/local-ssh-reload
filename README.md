@@ -25,7 +25,7 @@ test/                 恢复策略、模拟扩展和日志测试
 ## 安装
 
 1. 禁用之前安装的 RemoteAutoReload，避免两个扩展同时重载。
-2. 运行 `Extensions: Install from VSIX...`，选择 `local-ssh-reload-0.2.2.vsix`。
+2. 运行 `Extensions: Install from VSIX...`，选择 `local-ssh-reload-0.2.3.vsix`。
    安装到本机，不要安装到远端。
 3. Reload Window 一次以启用扩展。扩展在启用的 SSH 窗口启动时自动将本机用户设置
    `window.dialogStyle` 设为 `custom`，已是 `custom` 时不重复写入。
@@ -40,6 +40,9 @@ test/                 恢复策略、模拟扩展和日志测试
 - 不能探测终端内任务是否适合重载；重载仍可能中断任务、端口转发和会话。
 - 每个工作区 15 分钟内最多重载 3 次，两次至少间隔 60 秒，计数跨重载保存。
   达到上限后等待旧记录过期，不无限快速重载。
+- 启动后首次探测连接成功，以及检测到断线后恢复成功时，自动收起底部面板一次。
+  Output、Terminal、Problems 等面板都会收起。之后手动打开的面板会保持打开，
+  直到下次恢复连接。设置 `localSshReload.hidePanelOnReconnect: false` 可关闭。
 - 不测试 SSH 可达性，因此网络仍断开时也可能尝试重载；上限约束这个行为。
 - 启动时自动设置本机用户级 `window.dialogStyle: custom`，不修改远端或项目设置。
   这会影响该用户配置中的所有 VS Code 窗口；卸载扩展后保留此设置。
