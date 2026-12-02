@@ -1,6 +1,6 @@
 # Local SSH Reload
 
-自己维护的最小 VS Code 本地扩展，无第三方依赖、无遥测、不调用 shell、
+自己维护的 VS Code 本地扩展，无第三方依赖、无遥测、不调用 shell、
 不读取 SSH 配置或密钥、不主动建立额外 SSH 连接。
 源码全部包含在 VSIX 中；当前通过本地 VSIX 安装，尚未发布到 Marketplace。
 
@@ -17,6 +17,7 @@
 extension.js          扩展入口、连接检测、状态管理与重载
 policy.js             重载策略、冷却时间和次数限制
 logger.js             JSONL 日志、路径配置与轮转
+tunnel.js             当前窗口日志检测与旧 SSH 隧道识别、结束
 package.json          扩展清单、配置项和开发命令
 package.py            无依赖 VSIX 打包脚本
 test/                 恢复策略、模拟扩展和日志测试
@@ -25,7 +26,7 @@ test/                 恢复策略、模拟扩展和日志测试
 ## 安装
 
 1. 禁用之前安装的 RemoteAutoReload，避免两个扩展同时重载。
-2. 运行 `Extensions: Install from VSIX...`，选择 `local-ssh-reload-0.2.3.vsix`。
+2. 运行 `Extensions: Install from VSIX...`，选择 `local-ssh-reload-0.3.0.vsix`。
    安装到本机，不要安装到远端。
 3. Reload Window 一次以启用扩展。扩展在启用的 SSH 窗口启动时自动将本机用户设置
    `window.dialogStyle` 设为 `custom`，已是 `custom` 时不重复写入。
@@ -37,6 +38,16 @@ test/                 恢复策略、模拟扩展和日志测试
 - 连续 3 轮探测收到 `Unavailable` 或 `Unknown` 错误，或等待超过 10 秒后，
   自动执行 Reload Window。持续挂起约 40 秒触发重载，同一目录最多有一个探测挂起。
 - 有未保存编辑器或已知的活动调试会话时暂缓重载。
+- macOS/Linux 下，默认读取当前窗口的 renderer.log 和 Remote-SSH 输出日志。
+  如果 Extension Host 连续重连失败或 SSH 解析持续等待至少 90 秒，再连续检查 3 轮仍未恢复，
+  即使远程文件探测正常，也会尝试重建 SSH 隧道。
+  通过 Remote-SSH 日志的 SOCKS 端口和本机 `/bin/ps` 的参数、父子关系定位 SSH 进程，
+  发送 SIGTERM 前重新核对身份、连接状态和未保存/调试状态，再重载窗口。
+  仅支持 Remote-SSH 的 Local Server Mode，日志或进程无法匹配时会等待并记录原因。
+  这依赖 VS Code 内部日志格式，后续版本可能需要适配。
+  设置 `localSshReload.recoverStalledTunnel: false` 可关闭此功能。
+- 重建隧道会中断共用该 SSH 连接的其他 VS Code 窗口及端口转发。
+  隧道恢复与普通重载共用下面的冷却时间和次数限制。
 - 不能探测终端内任务是否适合重载；重载仍可能中断任务、端口转发和会话。
 - 每个工作区 15 分钟内最多重载 3 次，两次至少间隔 60 秒，计数跨重载保存。
   达到上限后等待旧记录过期，不无限快速重载。

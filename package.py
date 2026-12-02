@@ -36,6 +36,6 @@ types = '''<?xml version="1.0" encoding="utf-8"?>
 with ZipFile(root / name, 'w', ZIP_DEFLATED) as z:
     z.writestr('extension.vsixmanifest', manifest)
     z.writestr('[Content_Types].xml', types)
-    for file in ['package.json', 'extension.js', 'policy.js', 'logger.js', 'README.md', 'LICENSE']:
+    for file in ['package.json', 'extension.js', 'policy.js', 'logger.js', 'tunnel.js', 'README.md', 'LICENSE']:
         z.write(root / file, 'extension/' + file)
 print(root / name)

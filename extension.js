@@ -3,6 +3,8 @@
 const vscode = require('vscode');
 const { recentAttempts, decide } = require('./policy');
 const { Logger, errorDetails } = require('./logger');
+const { TunnelRecovery } = require('./tunnel');
+const path = require('node:path');
 let activeLogger;
 
 function activate(context) {
@@ -21,6 +23,12 @@ function activate(context) {
   if (vscode.env.remoteName !== 'ssh-remote') {
     logger.log('info', 'activation.skipped', { reason: 'not an SSH window' });
     return;
+  }
+  const remoteSsh = vscode.extensions.getExtension('ms-vscode-remote.remote-ssh');
+  const tunnel = new TunnelRecovery(context.logUri.fsPath,
+    remoteSsh && path.join(remoteSsh.extensionPath, 'out', 'localServer.js'), logger);
+  function tunnelRecoveryEnabled() {
+    return vscode.workspace.getConfiguration('localSshReload').get('recoverStalledTunnel', true);
   }
 
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 10);
@@ -125,14 +133,20 @@ function activate(context) {
         // An older folder's pending result must not describe this one.
         pending = undefined;
       }
-      const result = await health(uri);
+      const connection = tunnelRecoveryEnabled() ? await tunnel.state() : {};
+      if (connection.reconnecting && !connection.stalled) {
+        note('Waiting for Extension Host to reconnect');
+        return;
+      }
+      const stalled = connection.stalled === true;
+      const result = stalled ? 'stalled' : await health(uri);
       if (disposed || paused || token !== epoch || !enabled()) {
         logger.log('debug', 'tick.discarded', { id, disposed, paused, epoch, token });
         return;
       }
       logger.log('debug', 'health.result', { id, result, failures });
-      if (result === 'failed' || result === 'timeout') hidePanelOnRecovery = true;
-      if (result !== 'failed' && result !== 'timeout') {
+      if (result === 'failed' || result === 'timeout' || stalled) hidePanelOnRecovery = true;
+      if (result !== 'failed' && result !== 'timeout' && !stalled) {
         failures = 0;
         note(result === 'healthy' ? 'Connected' : 'Connection status inconclusive; waiting', result !== 'healthy');
         if (result === 'healthy' && hidePanelOnRecovery) {
@@ -155,6 +169,15 @@ function activate(context) {
       const reason = decide(decision);
       logger.log('debug', 'reload.decision', { id, ...decision, reason });
       if (reason !== 'reload') { note(`Disconnected: ${reason}`); return; }
+      let candidate;
+      if (stalled) {
+        candidate = await tunnel.candidate(uri.authority);
+        if (!candidate) {
+          logger.log('warn', 'tunnel.notIdentified');
+          note('Extension Host stalled; waiting to identify its SSH tunnel');
+          return;
+        }
+      }
       // Persist before reload so a new extension host cannot reset the retry cap.
       logger.log('info', 'reload.recording', { id, attempt: attempts.length + 1 });
       await context.workspaceState.update('reloadAttempts', [...attempts, now]);
@@ -169,6 +192,14 @@ function activate(context) {
       if (disposed || paused || token !== epoch || !enabled() || dirty() || debuggers.size) {
         logger.log('info', 'reload.cancelled', { id, reason: 'state changed during log flush' });
         return;
+      }
+      if (candidate) {
+        const allowed = () => !disposed && !paused && token === epoch && enabled() &&
+          tunnelRecoveryEnabled() && !dirty() && debuggers.size === 0;
+        if (!await tunnel.stalled() || !await tunnel.stop(candidate, allowed)) {
+          logger.log('info', 'tunnel.recovery.cancelled');
+          return;
+        }
       }
       await vscode.commands.executeCommand('workbench.action.reloadWindow');
     } catch (err) {
@@ -185,19 +216,21 @@ function activate(context) {
     vscode.commands.registerCommand('localSshReload.showLog', () => log.show()),
     vscode.commands.registerCommand('localSshReload.pause', () => {
       logger.log('info', 'command.pause');
-      paused = true; epoch++; failures = 0; note('Paused');
+      paused = true; epoch++; failures = 0; tunnel.reset(); note('Paused');
     }),
     vscode.commands.registerCommand('localSshReload.resume', () => {
       logger.log('info', 'command.resume');
-      paused = false; epoch++; failures = 0; note('Watching connection');
+      paused = false; epoch++; failures = 0; tunnel.reset(); note('Watching connection');
     }),
     vscode.workspace.onDidChangeConfiguration(e => {
       if (!e.affectsConfiguration('localSshReload')) return;
       if (e.affectsConfiguration('localSshReload.logFilePath') || e.affectsConfiguration('localSshReload.logLevel')) configureLog();
       logger.log('info', 'configuration.changed', { enabled: enabled() });
-      if (e.affectsConfiguration('localSshReload.enabled')) { epoch++; failures = 0; }
+      if (e.affectsConfiguration('localSshReload.enabled') || e.affectsConfiguration('localSshReload.recoverStalledTunnel')) {
+        epoch++; failures = 0; tunnel.reset();
+      }
     }),
-    vscode.workspace.onDidChangeWorkspaceFolders(() => { epoch++; failures = 0; logger.log('info', 'workspace.changed'); }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => { epoch++; failures = 0; tunnel.reset(); logger.log('info', 'workspace.changed'); }),
     { dispose() { disposed = true; epoch++; clearTimeout(timer); logger.log('info', 'deactivation'); void logger.flush(); } }
   );
   async function ensureCustomDialogs() {

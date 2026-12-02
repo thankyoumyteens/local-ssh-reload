@@ -2,7 +2,7 @@
   "name": "local-ssh-reload",
   "displayName": "Local SSH Reload",
   "description": "A small, local-only Remote SSH window recovery helper.",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "publisher": "walter-local",
   "engines": {
     "vscode": "^1.85.0"
@@ -42,6 +42,12 @@
     "configuration": {
       "title": "Local SSH Reload",
       "properties": {
+        "localSshReload.recoverStalledTunnel": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "On macOS/Linux, monitor this window's renderer and Remote-SSH logs for Extension Host reconnection or SSH resolution stalled for 90 seconds. Terminate the verified local-server SSH tunnel before reloading. Shared VS Code connections may be interrupted. Requires Remote-SSH local server mode."
+        },
         "localSshReload.hidePanelOnReconnect": {
           "type": "boolean",
           "default": true,

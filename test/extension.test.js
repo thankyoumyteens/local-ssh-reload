@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-function harness({ code = 'Unavailable', dirty = false, attempts = [], hang = false, dialogStyle = 'native', updateFails = false, enabled = true, hidePanelOnReconnect = true, remoteName = 'ssh-remote' } = {}) {
+function harness({ code = 'Unavailable', dirty = false, attempts = [], hang = false, dialogStyle = 'native', updateFails = false, enabled = true, hidePanelOnReconnect = true, remoteName = 'ssh-remote', stalled = false, reconnecting = false, identified = true, debugging = false } = {}) {
   const jobs = [];
   const commands = new Map();
   const calls = [];
@@ -19,6 +19,7 @@ function harness({ code = 'Unavailable', dirty = false, attempts = [], hang = fa
   const noop = () => {};
   const disposable = () => ({ dispose: noop });
   const vscode = {
+    extensions: { getExtension: () => undefined },
     env: { remoteName }, ConfigurationTarget: { Global: 1 }, StatusBarAlignment: { Left: 1 },
     window: {
       showWarningMessage: async message => { warnings.push(message); },
@@ -45,7 +46,8 @@ function harness({ code = 'Unavailable', dirty = false, attempts = [], hang = fa
         return code ? Promise.reject({ code }) : Promise.resolve({});
       } }
     },
-    debug: { onDidStartDebugSession: disposable, onDidTerminateDebugSession: disposable },
+    debug: { activeDebugSession: debugging ? { id: 'debug-session' } : undefined,
+      onDidStartDebugSession: disposable, onDidTerminateDebugSession: disposable },
     commands: {
       registerCommand: (name, fn) => { commands.set(name, fn); return disposable(); },
       executeCommand: async name => { calls.push(name); }
@@ -59,6 +61,18 @@ function harness({ code = 'Unavailable', dirty = false, attempts = [], hang = fa
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../extension.js'), 'utf8'), {
     module, require: name => {
       if (name === 'vscode') return vscode;
+      if (name === 'node:path') return path;
+      if (name === './tunnel') return { TunnelRecovery: class {
+        reset() { stalled = false; }
+        async state() { return { stalled, reconnecting: stalled || reconnecting }; }
+        async stalled() { return stalled; }
+        async candidate() { return identified ? { pid: 42 } : undefined; }
+        async stop(_candidate, allowed) {
+          if (!allowed()) return false;
+          calls.push('stopTunnel');
+          return true;
+        }
+      } };
       if (name === './logger') return {
         errorDetails: require('../logger').errorDetails,
         Logger: class {
@@ -120,6 +134,36 @@ test('pause prevents recovery actions', async () => {
   await h.next(); await h.next();
   assert.deepEqual(h.calls, []);
   h.dispose();
+});
+test('stalled Extension Host recovers even when filesystem probes would succeed', async () => {
+  const h = harness({ code: null, stalled: true });
+  await h.next(); await h.next();
+  assert.equal(h.probes, 0);
+  assert.deepEqual(h.calls, ['stopTunnel', 'workbench.action.reloadWindow']);
+  assert.equal(h.attempts.length, 1);
+  await h.next();
+  assert.equal(h.calls.length, 2);
+  h.dispose();
+});
+test('Extension Host reconnect grace prevents ordinary probe timeouts from reloading early', async () => {
+  const h = harness({ reconnecting: true, hang: true });
+  await h.next(); await h.next(); await h.next();
+  assert.equal(h.probes, 0);
+  assert.deepEqual(h.calls, []);
+  assert.ok(h.records.some(r => r.message === 'Waiting for Extension Host to reconnect'));
+  h.dispose();
+});
+test('stalled tunnel recovery respects dirty editors, retry caps and process identification', async () => {
+  const now = Date.now();
+  for (const options of [
+    { dirty: true }, { debugging: true }, { identified: false },
+    { attempts: [now - 180000, now - 120000, now - 61000] }
+  ]) {
+    const h = harness({ code: null, stalled: true, ...options });
+    await h.next(); await h.next(); await h.next();
+    assert.deepEqual(h.calls, []);
+    h.dispose();
+  }
 });
 test('hides the panel once on startup and once per recovered disconnection', async () => {
   const h = harness({ code: null });
